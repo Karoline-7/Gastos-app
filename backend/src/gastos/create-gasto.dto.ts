@@ -7,7 +7,10 @@ import {
   IsOptional,
   IsPositive,
   IsString,
+  Max, //Importo el Max para poder usarlo en la validación del monto
 } from 'class-validator';
+
+export const MONTO_MAXIMO = 10000000; // creamos la constante MONTO_MAXIMO con el valor máximo permitido para el monto 
 
 export class CreateGastoDto {
   @IsString()
@@ -16,6 +19,9 @@ export class CreateGastoDto {
 
   @IsNumber()
   @IsPositive()
+  @Max(MONTO_MAXIMO, {
+    message: `El monto no puede ser mayor a $${MONTO_MAXIMO.toLocaleString('es-CO')}`, // mensaje de error personalizado si el monto supera el valor máximo
+  })
   monto: number;
 
   @IsOptional()

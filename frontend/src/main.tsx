@@ -35,7 +35,7 @@ function formatearFecha(iso: string) {
     timeStyle: 'short',
   })
 }
-
+const MONTO_MAXIMO = 10000000
 function App() {
   const [categorias, setCategorias] = useState<Categoria[]>([])
   const [gastos, setGastos] = useState<Gasto[]>([])
@@ -44,9 +44,11 @@ function App() {
   const [fecha, setFecha] = useState(ahoraLocal())
   const [categoriaId, setCategoriaId] = useState('')
   const [mensaje, setMensaje] = useState('')
+  const [mensajeCategoria, setMensajeCategoria] = useState('')
   const [editandoId, setEditandoId] = useState<number | null>(null)
   const [nombreCategoria, setNombreCategoria] = useState('')
-
+  const [categoriaAEliminar, setCategoriaAEliminar] = useState<Categoria | null>(null)
+ 
   // estados para filtros, ordenamiento y paginacion
   const [orden, setOrden] = useState<'ASC' | 'DESC'>('DESC')
   const [ordenarPor, setOrdenarPor] = useState('fecha')
@@ -64,22 +66,67 @@ function App() {
     cargarCategorias()
   }, [])
 
+  // abrimos la ventana para confirmar
+  function eliminarCategoria(categoria: Categoria) {
+    setMensajeCategoria('')
+    setCategoriaAEliminar(categoria)
+  }
+
+  // eliminamos la categoria despues de confirmar
+  async function confirmarEliminarCategoria() {
+    if (!categoriaAEliminar) return
+
+    try {
+      const respuesta = await fetch(
+        `http://localhost:3000/categorias/${categoriaAEliminar.id}`,
+        {
+          method: 'DELETE',
+        },
+      )
+
+      if (!respuesta.ok) {
+        const error = await respuesta.json()
+        const mensajeError = Array.isArray(error.message)
+          ? error.message.join(', ')
+          : error.message
+
+        throw new Error(
+          mensajeError || 'No se pudo eliminar la categoria',
+        )
+      }
+
+      setCategoriaAEliminar(null)
+      setMensajeCategoria('Categoría eliminada correctamente')
+      await cargarCategorias()
+    } catch (error) {
+      setCategoriaAEliminar(null)
+      setMensajeCategoria(
+        error instanceof Error
+          ? error.message
+          : 'Error al eliminar la categoria',
+      )
+    }
+  }
+
   // actualizamos los gastos cuando cambia un filtro o el orden
   useEffect(() => {
     cargarGastos()
   }, [orden, ordenarPor, filtroCategoria, busqueda, pagina])
 
-  // con la tecla Escape se cierra la ventana de confirmacion
+  // con la tecla Escape se cierran las ventanas de confirmacion
   useEffect(() => {
-    if (!gastoAEliminar) return
+    if (!gastoAEliminar && !categoriaAEliminar) return
 
     function alPresionar(e: KeyboardEvent) {
-      if (e.key === 'Escape') setGastoAEliminar(null)
+      if (e.key === 'Escape') {
+        setGastoAEliminar(null)
+        setCategoriaAEliminar(null)
+      }
     }
 
     window.addEventListener('keydown', alPresionar)
     return () => window.removeEventListener('keydown', alPresionar)
-  }, [gastoAEliminar])
+  }, [gastoAEliminar, categoriaAEliminar])
 
   // cargamos las categorias
   async function cargarCategorias() {
@@ -131,29 +178,45 @@ function App() {
           nombre: nombreCategoria.trim(),
         }),
       })
-
+  //obtiene el mensaje que se envia al backend
       if (!respuesta.ok) {
-        throw new Error('No se pudo registrar la categoria')
-      }
+        const error = await respuesta.json()
+        const mensajeError = Array.isArray(error.message)
+          ? error.message.join(', ')
+          : error.message
 
+        throw new Error(mensajeError || 'No se pudo registrar la categoria')
+      }
       setNombreCategoria('')
-      setMensaje('Categoría creada correctamente')
+      setMensajeCategoria('Categoría creada correctamente')
       await cargarCategorias()
-    } catch {
-      setMensaje('No se pudo crear la categoría. Puede que ya exista.')
+    } catch (error) {
+      //muestra el motivo del error
+      setMensajeCategoria(error instanceof Error ? error.message : 'Error al registrar la categoria')
     }
   }
 
   // guardamos o actualizamos un gasto
   async function guardarGasto(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
+ 
+    const montoNumerico = Number(monto)
+
+    if (!Number.isFinite(montoNumerico) || montoNumerico <= 0) {
+      setMensaje('El monto debe ser mayor que cero')
+      return
+    }
+    if (montoNumerico > MONTO_MAXIMO) {
+      setMensaje(`El monto no puede superar los $${MONTO_MAXIMO.toLocaleString('es-CO')}`)
+      return
+    }
 
     const datos = {
       descripcion,
-      monto: Number(monto),
+      monto: montoNumerico,
       fecha: new Date(fecha).toISOString(),
       categoriaId: Number(categoriaId),
-    }
+      }
 
     const url = editandoId
       ? `http://localhost:3000/gastos/${editandoId}`
@@ -296,8 +359,53 @@ function App() {
 
           <button type="submit">Crear categoría</button>
         </form>
+        {mensajeCategoria && (<p role="alert">{mensajeCategoria}</p>)}
       </section>
+ 
+    
+<section className="seccion">
+  <div className="encabezado-categorias">
+    <div>
+      <h2>Categorías registradas</h2>
+      <p>Administra tus categorías de gastos.</p>
+    </div>
 
+    <span className="contador-categorias">
+      {categorias.length} categorías
+    </span>
+  </div>
+
+  {categorias.length === 0 ? (
+    <p className="categorias-vacias">
+      Todavía no tienes categorías registradas.
+    </p>
+  ) : (
+    <div className="lista-categorias">
+      {categorias.map((categoria) => (
+        <div className="categoria-item" key={categoria.id}>
+          <div className="categoria-info">
+            <span className="categoria-icono">
+              {categoria.nombre.charAt(0).toUpperCase()}
+            </span>
+
+            <span className="categoria-nombre">
+              {categoria.nombre}
+            </span>
+          </div>
+
+          <button
+            type="button"
+            className="boton-eliminar-categoria"
+            onClick={() => eliminarCategoria(categoria)}
+          >
+            Eliminar
+          </button>
+        </div>
+      ))}
+    </div>
+  )}
+</section>
+      
       <section className="seccion">
         <h2>{editandoId ? 'Editar gasto' : 'Registrar un gasto'}</h2>
 
@@ -318,6 +426,7 @@ function App() {
             onChange={(e) => setMonto(e.target.value)}
             placeholder="Ejemplo: 25000"
             min="0.01"
+            max="10000000"
             step="0.01"
             required
           />
@@ -487,6 +596,47 @@ function App() {
           </button>
         </div>
       </section>
+
+      {categoriaAEliminar && (
+        <div
+          className="modal-fondo"
+          onClick={() => setCategoriaAEliminar(null)}
+        >
+          <div
+            className="modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="titulo-modal-categoria"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 id="titulo-modal-categoria">¿Eliminar esta categoría?</h3>
+            <p>
+              ¿Deseas eliminar la categoría{' '}
+              <strong>{categoriaAEliminar.nombre}</strong>?
+              Esta acción no se puede deshacer.
+            </p>
+
+            <div className="modal-botones">
+              <button
+                type="button"
+                className="boton-cancelar"
+                onClick={() => setCategoriaAEliminar(null)}
+                autoFocus
+              >
+                Cancelar
+              </button>
+
+              <button
+                type="button"
+                className="boton-eliminar"
+                onClick={confirmarEliminarCategoria}
+              >
+                Sí, eliminar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {gastoAEliminar && (
         <div className="modal-fondo" onClick={() => setGastoAEliminar(null)}>
